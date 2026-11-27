@@ -1709,6 +1709,11 @@ impl State {
             } else {
                 None
             };
+            // (An alias pass recorded since the tables: see above. Run 20261127-160514's
+            // debug layer still saw root views set on its root signature, 11 times.)
+            if crate::texture::through::pending() {
+                return true;
+            }
             if let Some((param, dwords)) = stage.user_data {
                 // (A root signature holds 64 dwords.)
                 let mut room = [0u32; 64];
@@ -1750,6 +1755,9 @@ impl State {
             }
             for (views, srv) in [(&stage.root_cbvs, false), (&stage.root_srvs, true)] {
                 for &(slot, param) in views {
+                    if crate::texture::through::pending() {
+                        return true;
+                    }
                     if srv && slot == victory_shader::emit::SLOT_MEMORY {
                         // Ours: the directory of title memory by address.
                         if let Some(m) = &memory {
@@ -1768,7 +1776,14 @@ impl State {
                     if srv && slot == victory_shader::emit::SLOT_STRIDES {
                         // Ours, not the title's: the shader picks buffers
                         // from the view heap by an index it computes.
-                        match self.heap_buffers(list) {
+                        let table = self.heap_buffers(list);
+                        // (Making the heap's buffer views ready may record an alias
+                        // pass: run 20261127-161122's debug layer saw root views set
+                        // on its root signature 12 times after the checks above.)
+                        if crate::texture::through::pending() {
+                            return true;
+                        }
+                        match table {
                             // SAFETY: an open list; the table lives as long
                             // as the heap the list holds.
                             Some(gpu) => unsafe {
@@ -1816,6 +1831,9 @@ impl State {
                             None,
                         ));
                     }
+                    if crate::texture::through::pending() {
+                        return true;
+                    }
                     // SAFETY: an open list; the address is in live memory.
                     unsafe {
                         match (compute, srv) {
@@ -1828,6 +1846,9 @@ impl State {
                 }
             }
             for &(slot, param) in &stage.root_uavs {
+                if crate::texture::through::pending() {
+                    return true;
+                }
                 if slot == victory_shader::emit::SLOT_FAULTS {
                     // Ours: where shaders note the pages they found empty.
                     if let Some(m) = &memory {
@@ -1967,6 +1988,10 @@ impl State {
         if let Some((a, s)) = &shadow {
             ready(*a, s);
         }
+        // (An alias pass took the root signature: `bind` binds all again.)
+        if crate::texture::through::pending() {
+            return true;
+        }
         let handle = host.gpu_handle(index);
         // SAFETY: an open list; the slot is in the bound view heap.
         unsafe {
@@ -2049,6 +2074,10 @@ impl State {
         // past it stale (most mesh vertex streams reach further).
         if let Some((a, s)) = &shadow {
             s.refresh(list, *a, s.left(*a));
+        }
+        // (An alias pass took the root signature: `bind` binds all again.)
+        if crate::texture::through::pending() {
+            return true;
         }
         let handle = host.gpu_handle(index);
         // SAFETY: an open list; the slot is in the bound view heap.

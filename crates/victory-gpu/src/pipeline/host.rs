@@ -236,7 +236,13 @@ impl GraphicsState {
                 }
                 16 => {
                     let f = data.cast::<u32>().read_unaligned();
-                    self.depth_format = DXGI_FORMAT(crate::resource::pc_format(f) as i32);
+                    let mut f = crate::resource::pc_format(f);
+                    // 16-bit depth textures made 32-bit (`depth16_as_32`): every
+                    // D16 target is one, so is the pipeline's.
+                    if crate::resource::depth16_as_32() {
+                        f = crate::resource::widen16(f);
+                    }
+                    self.depth_format = DXGI_FORMAT(f as i32);
                 }
                 17 => self.samples = data.cast::<DXGI_SAMPLE_DESC>().read_unaligned(),
                 _ => {}
@@ -668,6 +674,21 @@ impl HostPipeline {
         };
         let state = g.describe();
         if mesh.is_some() {
+            // Experiment (`VICTORY_DEPTH_PS_DROP=1`): a mesh pipeline that draws depth alone (no
+            // render target) runs without its pixel shader; the depth it writes is the
+            // rasteriser's. On an Intel Arc B580 shadow-map draws (MS_VS_Depth[Skin] with
+            // PS_LinearDepthOpaque, which writes SV_Depth, into D16 arrays) ended runs in page
+            // faults no allocation holds, and with each draw cut to one pixel
+            // (`VICTORY_MESH_TEST=scissor`) a run went 481 s without one.
+            static DROP: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+            let drop_ps = *DROP.get_or_init(|| std::env::var_os("VICTORY_DEPTH_PS_DROP").is_some_and(|v| v == "1"))
+                && g.targets.NumRenderTargets == 0
+                && g.depth_format.0 != 0;
+            let ps = if drop_ps { D3D12_SHADER_BYTECODE::default() } else { code(1) };
+            if drop_ps {
+                static SAID: std::sync::Once = std::sync::Once::new();
+                SAID.call_once(|| tracing::warn!(?shaders, "depth-only mesh pipelines without their pixel shader (VICTORY_DEPTH_PS_DROP=1): the first"));
+            }
             // "triangles": the stream names its topology since it did not
             // load from the library without one (see `mesh_pipeline`); a
             // new name keeps such entries, stored before, from being
@@ -675,10 +696,10 @@ impl HostPipeline {
             let name = super::library::name(
                 "mesh triangles",
                 &root_blob,
-                &[&code_bytes(&code(0)), &code_bytes(&code(1))],
+                &[&code_bytes(&code(0)), &code_bytes(&ps)],
                 &state,
             );
-            let pso = match mesh_pipeline(&host.device, &root, code(0), code(1), g, depth_bounds, &name) {
+            let pso = match mesh_pipeline(&host.device, &root, code(0), ps, g, depth_bounds, &name) {
                 Ok(pso) => pso,
                 Err(e) => {
                     tracing::warn!(error = %e, ?shaders, "host mesh pipeline refused");

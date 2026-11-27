@@ -325,6 +325,61 @@ pub(crate) fn stands_in(this: This) -> bool {
         && host_resource(this)
             // SAFETY: a live resource.
             .is_some_and(|host| unsafe { host.GetDesc() }.Format.0 as u32 == target_format(own))
+        || depth_widened(this)
+}
+
+/// Whether depth textures of 16 bits are made 32-bit float on the host
+/// (`VICTORY_DEPTH16_AS_32=1`; off by default): their views, the pipelines that
+/// draw into them and their colour twins follow ([`widen16`]); copies between
+/// such a texture and a 16-bit one are skipped, as for a stand-in. On an Intel
+/// Arc B580 shadow-map draws into D16 arrays ended runs in page faults no
+/// allocation holds, with or without their pixel shader, and not when each draw
+/// rasterised one pixel.
+pub(crate) fn depth16_as_32() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_DEPTH16_AS_32").is_some_and(|v| v == "1"))
+}
+
+/// A format of the R16 family as its R32 counterpart ([`depth16_as_32`]): R16
+/// typeless as R32 typeless, D16 as D32 float, R16 UNORM and SNORM as R32 float,
+/// R16 UINT and SINT as R32 UINT and SINT; any other format as it is.
+pub(crate) fn widen16(format: u32) -> u32 {
+    match format {
+        53 => 39,
+        55 => 40,
+        56 | 58 => 41,
+        57 => 42,
+        59 => 43,
+        other => other,
+    }
+}
+
+#[cfg(test)]
+mod widen16_tests {
+    #[test]
+    fn the_r16_family_widens_to_its_r32_counterparts() {
+        use super::{family, widen16};
+        assert_eq!([53, 55, 56, 57, 58, 59].map(widen16), [39, 40, 41, 42, 41, 43]);
+        // every result stays in the R32 family; other formats are left alone
+        assert!([53, 55, 56, 57, 58, 59].iter().all(|&f| family(widen16(f)) == 39));
+        assert_eq!([10, 28, 40, 54].map(widen16), [10, 28, 40, 54]);
+    }
+}
+
+/// Whether `this` is a 16-bit depth texture whose host copy is 32-bit
+/// ([`depth16_as_32`]).
+#[cfg(windows)]
+pub(crate) fn depth_widened(this: This) -> bool {
+    const DEPTH: u32 = 2;
+    if this.is_null() || !depth16_as_32() {
+        return false;
+    }
+    let r = resource(this);
+    r.desc.flags & DEPTH != 0
+        && family(pc_format(r.desc.format)) == 53
+        && host_resource(this)
+            // SAFETY: a live resource.
+            .is_some_and(|host| family(unsafe { host.GetDesc() }.Format.0 as u32) == 39)
 }
 
 /// Depth textures the title also asks unordered access for (the console
@@ -473,7 +528,13 @@ fn twin_texture(
     // is R8 typeless.
     const WITH_STENCIL: [u32; 2] = [19, 44];
     const R8_TYPELESS: u32 = 60;
-    let typeless = family(pc_format(desc.format));
+    let mut typeless = family(pc_format(desc.format));
+    // A 16-bit depth texture made 32-bit (`depth16_as_32`): its twin too, so that
+    // the two still copy into each other.
+    // SAFETY: a live resource.
+    if typeless == 53 && family(unsafe { depth.GetDesc() }.Format.0 as u32) == 39 {
+        typeless = 39;
+    }
     let stencil = WITH_STENCIL.contains(&typeless);
     static STENCIL_ONLY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     let stencil_only = *STENCIL_ONLY
@@ -2554,6 +2615,11 @@ fn host_texture_as(
     if d.flags & (TARGET | UNORDERED) != 0 {
         d.format = target_format(d.format);
     }
+    // A 16-bit depth texture as a 32-bit one (`depth16_as_32`).
+    let widened = depth16_as_32() && d.flags & DEPTH != 0 && family(d.format) == 53;
+    if widened {
+        d.format = widen16(d.format);
+    }
     const DENY_SHADER_RESOURCE: u32 = 8;
     if d.flags & DENY_SHADER_RESOURCE == 0
         && let Some(&(_, typeless)) = DEPTH_FORMATS.iter().find(|&&(f, _)| f == d.format)
@@ -2573,6 +2639,9 @@ fn host_texture_as(
         value[0] = pc_format(value[0]);
         if d.flags & (TARGET | UNORDERED) != 0 {
             value[0] = target_format(value[0]);
+        }
+        if widened {
+            value[0] = widen16(value[0]);
         }
         value
     });

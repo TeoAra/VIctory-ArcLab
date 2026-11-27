@@ -4154,6 +4154,18 @@ fn fits(texture: &ID3D12Resource, mut format: Option<&mut DXGI_FORMAT>, unordere
         }
         return true;
     }
+    // A view of a 16-bit depth texture made 32-bit (`depth16_as_32`): the same
+    // reading of the wider texels (a D16 view, which a shader view cannot be,
+    // as R32 float).
+    if family(view) == 53 && family(own) == 39 && crate::resource::depth16_as_32() {
+        if let Some(format) = format {
+            format.0 = match view {
+                55 => 41,
+                v => crate::resource::widen16(v),
+            } as i32;
+        }
+        return true;
+    }
     if family(view) != family(own) {
         once!(view, own, "view format of another family");
         return false;
@@ -4228,6 +4240,10 @@ fn twin_uav(
     desc.Format.0 = match (desc.Format.0, d.Format.0) {
         (0 | 53 | 55 | 19..=21 | 44..=46, 53) => 56,
         (0 | 39 | 40 | 19..=21 | 44..=46, 39) => 41,
+        // (the twin of a 16-bit depth texture made 32-bit, `depth16_as_32`)
+        (53 | 55 | 56 | 58, 39) => 41,
+        (57, 39) => 42,
+        (59, 39) => 43,
         (other, _) => other,
     };
     Some(desc)

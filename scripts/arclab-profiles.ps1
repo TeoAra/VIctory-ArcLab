@@ -37,6 +37,10 @@ function Set-BelobugB580Profile {
             # (run just before the stop) and _Trail among them. =last takes that form only for the
             # 21 programs every other form leaves on 64-lane waves (refused here otherwise).
             VICTORY_WAVE_WIDE = 'last'
+            # 16-bit depth textures (the shadow maps) made 32-bit float: shadow-map draws into D16
+            # arrays ended runs in page faults no allocation holds; with this, one 233 s run
+            # (closed by hand) under the debug layer, which found nothing wrong with the change.
+            VICTORY_DEPTH16_AS_32 = '1'
             VICTORY_WIDE_BACK = '1'
             VICTORY_CARD_REHASH_RUNS = '1'
             VICTORY_JOIN_COPIES = '1'
