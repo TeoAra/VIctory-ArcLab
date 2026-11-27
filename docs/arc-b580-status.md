@@ -76,8 +76,8 @@ mesh pipelines without their pixel shader).
   (not with `last`).
 - **Debug layer, 207-263 times a run**: a root SRV whose buffer is in
   `COPY_DEST` at `ExecuteCommandLists` ("Using SetComputeRootShaderResourceView
-  ... Resource state ... COPY_DEST"): a state the layer does not track; not
-  looked into.
+  ... Resource state ... COPY_DEST"). The comparison list now runs in a
+  separate queue submission so the copied buffers decay to `COMMON`.
 
 ## Open: the picture
 
@@ -107,12 +107,35 @@ mesh pipelines without their pixel shader).
   - others: `scattering_transmittance_system` (4), `lens_flares` (4),
     `ptfx_CS_lightAtlas_Sprite`/`_Trail`, `vfx_proj_decal_vbuffer` (2),
     `firevbuffer`, `shader_binning_utils`, `GS_VoxelizeGeneric`
-- **Two compute pipelines still refused** (WaveSize(64) on a 32-lane card):
+- **Two compute pipelines refused by the original profile** (WaveSize(64) on a 32-lane card):
   `alphaResolve:CS_AlphTransmissionPrefilterMip` (`2da4beb386509b77`, groups of
   256) and `02384a60fda6f2d0` (groups of 128). They read and write LDS in a lane
-  branch; `widen` only takes groups of one console wave (64 threads). A way:
-  make the two host waves of one console wave meet by an LDS counter of their
-  own instead of a group barrier inside wide branches.
+  branch. The paired wave32 experiment below extends `widen` beyond groups
+  of 64 threads.
+
+## Paired wave32 experiment
+
+`VICTORY_WAVE_WIDE=last` with `VICTORY_WAVE_PAIRS=1` lets waves in a
+multi-wave group synchronize in pairs. The implementation and the test of two
+waves taking different loop paths come from foxhound via VIctory-NVIDIA.
+The Arc profile leaves the experiment off. [Pair synchronization](https://github.com/trustno1-coder/VIctory-NVIDIA/commit/4f4970974ff6ac910735c407a93310f6c3b92f5e) · [LDS and synchronization costs](https://github.com/trustno1-coder/VIctory-NVIDIA/commit/89cfae291b395edefc72fb1f355b1a15cfd003ac)
+
+On the Arc B580 with driver `32.0.101.9175`, the 128-thread
+`CS_DefragHeap_ComputeRelocations` (`02384a60fda6f2d0`) emitted wave32 DXIL,
+created a compute pipeline and ran in the title. In a targeted sample of
+24 shaders, the card accepted 23 pipelines with the option and 22 without
+it. The 256-thread `CS_AlphTransmissionPrefilterMip` remains refused. Its
+widened form could not resolve a descriptor on the sample at `0x4d0`.
+
+With the D3D12 debug layer on, the comparison buffer fix removed message
+538 and the ambient pass descriptor fix removed message 646 once the
+ambient passes ran. The 1080p paired-wave run still ended with a GPU page
+fault (`0x887A0005`) during a run that was compiling pipelines. The earlier
+1080p run with only the buffer fix reached the opening room, still showed
+the tiled strip and ran around 2 FPS with the debug layer on.
+
+After building the diagnostics executable, use `-Altro
+@{VICTORY_WAVE_PAIRS='1'}` with `-Profilo Qualita` to enable the experiment.
 
 ## Performance notes
 
