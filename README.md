@@ -4,6 +4,8 @@ VIctory ArcLab is an Intel Arc B580 test fork of [Belobug's VIctory](https://git
 
 ## Current status
 
+The full state of the B580 work (what was measured, what was ruled out, the switches added and the open problems) is in [docs/arc-b580-status.md](docs/arc-b580-status.md).
+
 Experimental. The game can enter the world on the Arc B580, and D3D12 device removal still interrupts gameplay.
 
 These short tests used one Intel Arc B580 12 GB with Windows driver 32.0.101.9175 and Belobug commit [4eb6cfd](https://github.com/Belobug/VIctory-Belobug-AMD/commit/4eb6cfdf9e61cb112f1f811344ec0dd309eddd6c). Samples below cover the transition into the world and contain at least 500 draw calls per frame. They come from one run per profile, with variation in the rendered workload.
