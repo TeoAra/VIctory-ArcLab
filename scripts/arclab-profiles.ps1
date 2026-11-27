@@ -29,10 +29,14 @@ function Set-BelobugB580Profile {
             # the profiles with it off never did.
             VICTORY_RELAY = '0'
             # Console wave64 programs whose shared memory is read and written in a lane branch
-            # are refused by a host of 32-lane waves (WaveSize(64)); with the branches around it
-            # taken by the whole console wave they run in waves of 32: 3 of the 5 the B580
-            # refused (groups of 64 threads). Off by default: runs 121-124 lost the card on it.
-            VICTORY_WAVE_WIDE = '1'
+            # are refused by a host of 32-lane waves (WaveSize(64)). VICTORY_WAVE_WIDE=1 takes the
+            # branches around it by the whole console wave and makes 3 of the 5 the B580 refused
+            # (groups of 64 threads), but both B580 runs with it stopped the card about 55 s in,
+            # in compute cabb87599722e59a (whose own translation it leaves alike), as runs
+            # 121-124 lost the card on AMD: =1 changes 55 programs, ptfx_CS_lightAtlas_Sprite
+            # (run just before the stop) and _Trail among them. =last takes that form only for the
+            # 21 programs every other form leaves on 64-lane waves (refused here otherwise).
+            VICTORY_WAVE_WIDE = 'last'
             VICTORY_WIDE_BACK = '1'
             VICTORY_CARD_REHASH_RUNS = '1'
             VICTORY_JOIN_COPIES = '1'
