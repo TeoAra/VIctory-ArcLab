@@ -5700,6 +5700,24 @@ impl Host {
         crate::watch::ask_once(ranges);
     }
 
+    /// Sends the compare after the title's buffer writes have decayed to COMMON.
+    /// D3D12 decays buffers between ExecuteCommandLists calls, even on the same
+    /// queue; the compare's root SRVs need that boundary to read the buffers.
+    ///
+    /// SAFETY: callers pass closed lists on the submission lane.
+    unsafe fn send_lists(&self, lists: &[Option<ID3D12CommandList>], offset: usize, compare_at: Option<usize>) {
+        let split = compare_at.and_then(|at| at.checked_sub(offset)).filter(|&at| at > 0 && at < lists.len());
+        // SAFETY: all lists are closed and run on this queue in order.
+        unsafe {
+            if let Some(at) = split {
+                self.queue.ExecuteCommandLists(&lists[..at]);
+                self.queue.ExecuteCommandLists(&lists[at..]);
+            } else {
+                self.queue.ExecuteCommandLists(lists);
+            }
+        }
+    }
+
     /// [`Host::execute`], or with `late` the first half of
     /// [`Host::execute_late`]: the lists are prepared and sent, and what is
     /// to be done once they have run comes back with the submission lock
@@ -5914,7 +5932,7 @@ impl Host {
         stage.next("submit: copies in the card's memory");
         // Copies in the card's memory: what changed on their CPU side goes
         // up ahead of the lists, and a compare of what the shaders may
-        // write follows them in the same submission.
+        // write follows them on the same queue.
         let flown = late && relay();
         if flown && self.card_results_low() {
             let settling = std::time::Instant::now();
@@ -5934,11 +5952,14 @@ impl Host {
         for (shadow, at, bytes) in batch.placed.drain(..) {
             shadow.placed_copy(at, &bytes);
         }
-        if let Some(check) = card.as_ref().and_then(|c| c.check.clone()) {
+        #[allow(unused_mut)] // Diagnostics may insert a list before the compare.
+        let mut compare_at = card.as_ref().and_then(|c| c.check.clone()).map(|check| {
+            let at = lists.len();
             #[cfg(feature = "diagnostics")]
-            marks.push((lists.len(), crate::copystat::Timed::Compare));
+            marks.push((at, crate::copystat::Timed::Compare));
             lists.push(Some(check));
-        }
+            at
+        });
         #[cfg(feature = "diagnostics")]
         split.part(4);
         stage.next("submit: waiting for the heaps' records");
@@ -5963,6 +5984,7 @@ impl Host {
             marks.push((lists.len(), crate::copystat::Timed::Other));
             lists.push(Some(behind));
             firsts.iter_mut().for_each(|first| *first += 1);
+            compare_at = compare_at.map(|at| at + 1);
         }
         #[cfg(feature = "diagnostics")]
         let sending = crate::timeline::ticks();
@@ -5973,13 +5995,14 @@ impl Host {
                 lists.insert(0, Some(front));
                 lists.push(Some(behind));
                 firsts.iter_mut().for_each(|first| *first += 1);
+                compare_at = compare_at.map(|at| at + 1);
             }
             let cuts: Vec<usize> = parts.iter().filter_map(|&n| firsts.get(n).copied()).collect();
             // SAFETY: closed lists; the fence is ours.
             let signalled = unsafe {
                 let mut from = 0;
                 for to in cuts.into_iter().chain([lists.len()]) {
-                    self.queue.ExecuteCommandLists(&lists[from..to]);
+                    self.send_lists(&lists[from..to], from, compare_at);
                     from = to;
                 }
                 self.queue.Signal(&self.fence, *submitted)
@@ -6033,12 +6056,13 @@ impl Host {
         #[cfg(not(feature = "diagnostics"))]
         let groups = [(&lists[..], ())];
         submitting(2, runs.len());
+        let mut offset = 0;
         for (_i, &(group, _kind)) in groups.iter().enumerate() {
             *submitted += 1;
             let started = std::time::Instant::now();
             // SAFETY: closed lists; the fence and event are ours.
             unsafe {
-                self.queue.ExecuteCommandLists(group);
+                self.send_lists(group, offset, compare_at);
                 self.card_sent();
                 let waited = self
                     .queue
@@ -6058,6 +6082,7 @@ impl Host {
                     Err(e) => tracing::warn!(error = %e, "host submission not waited for"),
                 }
             }
+            offset += group.len();
             // With timing on each group is one of `runs` (and the compare
             // of copies in the card's memory, with the last): every
             // command's time on the card goes to the sums by pipeline.
