@@ -129,10 +129,23 @@ widened form could not resolve a descriptor on the sample at `0x4d0`.
 
 With the D3D12 debug layer on, the comparison buffer fix removed message
 538 and the ambient pass descriptor fix removed message 646 once the
-ambient passes ran. The 1080p paired-wave run still ended with a GPU page
-fault (`0x887A0005`) during a run that was compiling pipelines. The earlier
-1080p run with only the buffer fix reached the opening room, still showed
-the tiled strip and ran around 2 FPS with the debug layer on.
+ambient passes ran. Three runs still ended with GPU page faults and exit
+code `0x887A0005`. DRED marked an indirect shadow-map draw with
+`MS_VS_Depth` (`7972997d15fd9e69`) and `PS_LinearDepthOpaque`
+(`9f14b72117e2abec`) in each run. This reproduced at 1080p with pairs and
+at 720p with and without pairs. The earlier 1080p run with only the buffer
+fix reached the opening room, still showed the tiled strip and ran around
+2 FPS with the debug layer on. The 720p run with pairs off had a warm
+pipeline cache and logged about 2.7–3.7 FPS in the first heavy scene before
+the page fault.
+
+At 720p with pairs on and `VICTORY_SKIP_PIPELINES=7972997d15fd9e69`, the
+diagnostics build with the debug layer off reached the opening room and
+ran for the full 195-second test without device removal. In samples with
+at least 4,000 draws and no pipeline compilation pending, it averaged
+about 2.6 FPS. The switch omits the shadow-map draws using that mesh
+shader, with an effect on shadows. The visual artifact needs a comparison
+of matching frames to determine whether it changed.
 
 After building the diagnostics executable, use `-Altro
 @{VICTORY_WAVE_PAIRS='1'}` with `-Profilo Qualita` to enable the experiment.
