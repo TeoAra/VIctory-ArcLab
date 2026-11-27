@@ -1,11 +1,55 @@
 function Set-BelobugB580Profile {
     param(
-        [Parameter(Mandatory)][ValidateSet('Minimo', 'Veloce', 'Riferimento')][string]$Profilo,
+        [Parameter(Mandatory)][ValidateSet('Minimo', 'Veloce', 'Riferimento', 'Qualita')][string]$Profilo,
         [ValidateSet('series-x', 'series-s')][string]$Console = 'series-x',
         [switch]$MemoriaCondivisa,
         [switch]$RiduciAttese,
         [switch]$DiagnosticaGpu
     )
+
+    if ($Profilo -eq 'Qualita') {
+        # The layer's own defaults at 1080p on the Series X profile: only the card, the output
+        # size, the cache keys the other profiles share, diagnostics, and the alias textures
+        # as floats (without it the B580 stops in the R9G9B9E5 copies).
+        $environment = @{
+            VICTORY_D3D12_ADAPTER = 'Arc(TM) B580'
+            VICTORY_OUTPUT = '1920x1080'
+            VICTORY_ALIAS_FLOAT = '1'
+            VICTORY_SHADER_KEY = 'source'
+            VICTORY_PIPELINE_BOOK = '1'
+            VICTORY_LOG = 'info'
+            VICTORY_D3D12_DRED = if ($DiagnosticaGpu) { '1' } else { 'light' }
+            # Belobug's play.ps1 (without -Safe), as the AMD results are run, but for its relay
+            # and card steps (VICTORY_RELAY, VICTORY_RELAY_COPY, VICTORY_CARD_STEPS), which
+            # stopped the B580's card. With the layer's defaults alone, one 1080p run spent
+            # 3.2 s a frame waiting to refresh textures, the card 8 % busy.
+            VICTORY_TEXTURE_NO_WAIT = '1'
+            # The relay is on by default (1). Two 1080p runs with it ended in an access violation
+            # inside Intel's driver while a compute dispatch's root views were set (95 and 466 s);
+            # the profiles with it off never did.
+            VICTORY_RELAY = '0'
+            # Console wave64 programs whose shared memory is read and written in a lane branch
+            # are refused by a host of 32-lane waves (WaveSize(64)); with the branches around it
+            # taken by the whole console wave they run in waves of 32: 3 of the 5 the B580
+            # refused (groups of 64 threads). Off by default: runs 121-124 lost the card on it.
+            VICTORY_WAVE_WIDE = '1'
+            VICTORY_WIDE_BACK = '1'
+            VICTORY_CARD_REHASH_RUNS = '1'
+            VICTORY_JOIN_COPIES = '1'
+            VICTORY_INDIRECT_WINDOW = '1'
+            VICTORY_INDIRECT_BATCH = '2'
+            VICTORY_MAP_THREADS = '1'
+            VICTORY_TITLE_PRIORITIES = '0'
+            VICTORY_CARD_AWAKE = '1'
+            VICTORY_SHOW_AFTER = '1'
+            VICTORY_AMBIENT = '0.8'
+            VICTORY_THIN = '1'
+            VICTORY_JOIN_PARTS = '8'
+            VICTORY_UPLOAD_AHEAD = '1'
+        }
+        foreach ($option in $environment.GetEnumerator()) { Set-Item -LiteralPath ('Env:' + $option.Key) -Value $option.Value }
+        return
+    }
 
     $environment = @{
         VICTORY_D3D12_ADAPTER = 'Arc(TM) B580'

@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('Minimo', 'Veloce', 'Riferimento')][string]$Profilo = 'Minimo',
+    [ValidateSet('Minimo', 'Veloce', 'Riferimento', 'Qualita')][string]$Profilo = 'Minimo',
     [Parameter(Mandatory)][string]$Game,
     [string]$BaseDati = (Join-Path $env:LOCALAPPDATA 'VIctory-ArcLab'),
     [switch]$PreparaShader,
@@ -43,7 +43,7 @@ try {
 
     foreach ($item in $saved) { Remove-Item -LiteralPath ('Env:' + $item.Name) }
     . (Join-Path $PSScriptRoot 'arclab-profiles.ps1')
-    $minimo = $Profilo -ne 'Riferimento'
+    $minimo = $Profilo -in 'Minimo', 'Veloce'
     $console = if ($minimo) { 'series-s' } else { 'series-x' }
     $atteseBrevi = $minimo -and -not $AtteseStandard
     Set-BelobugB580Profile -Profilo $Profilo -Console $console -MemoriaCondivisa:$minimo `

@@ -51,6 +51,13 @@ pub(crate) fn taken() -> bool {
     TAKEN.replace(false)
 }
 
+/// Whether a pass was recorded since the last [`taken`], without forgetting
+/// it: a draw being bound stops there (its root parameters would be set on
+/// the pass's root signature) and is bound again whole.
+pub(crate) fn pending() -> bool {
+    TAKEN.get()
+}
+
 /// Runs `bind` with alias copies held: the draw being bound again had its
 /// views brought up to date by the first binding. (A draw that also writes
 /// the source puts it back in its writing state after the copy, which reads

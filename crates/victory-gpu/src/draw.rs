@@ -1574,6 +1574,10 @@ impl State {
         let l = &list.list;
         // Textures picked by index, before anything asks for them.
         self.early_textures(list, p, compute);
+        // (An alias pass recorded here: see the tables below.)
+        if crate::texture::through::pending() {
+            return true;
+        }
         if crate::host::walls_trace() {
             self.walls_census(p, compute);
         }
@@ -1668,6 +1672,14 @@ impl State {
             }
             let made = self.tables(list, &t.tables, compute);
             STORES.set(true);
+            // An alias pass (`crate::texture::through`) recorded while the
+            // tables were walked set its own heap, compute root signature
+            // and pipeline: nothing more is set on them (a root parameter of
+            // ours on its root signature crashed Intel's driver); `bind`
+            // binds the draw again whole.
+            if crate::texture::through::pending() {
+                return true;
+            }
             if made.iter().any(|m| m.1 == u32::MAX) {
                 once!("a draw whose descriptor table found no free slots is dropped");
                 return false;
