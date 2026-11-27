@@ -4415,6 +4415,19 @@ fn make_twinned(
                 {
                     show_prefilled(desc, prefilled);
                 }
+                // An R9G9B9E5 view of an alias texture shows the float
+                // texture that stands for it (`crate::texture::through`).
+                if crate::texture::through::float_on()
+                    && crate::resource::alias_of(resource).is_some()
+                    && let Some(float) = crate::texture::through::float_of(texture)
+                {
+                    if let Some(desc) = &mut desc {
+                        desc.Format = crate::texture::through::float_format();
+                    }
+                    // SAFETY: a live texture of ours and a slot of our heap.
+                    unsafe { device.CreateShaderResourceView(&float, desc.as_ref().map(std::ptr::from_ref), at) };
+                    return Some(Some(float));
+                }
                 // SAFETY: a live texture and a slot of our heap.
                 unsafe {
                     device.CreateShaderResourceView(

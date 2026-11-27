@@ -1538,6 +1538,39 @@ impl State {
     /// False if the draw or dispatch must not run: a root SRV it reads
     /// could not be given a view.
     pub(crate) fn bind(&mut self, list: &HostList, p: &HostPipeline, compute: bool) -> bool {
+        // An alias copy's shader (`crate::texture::through`) set the list's
+        // heaps, compute root signature and pipeline to its own: before this
+        // draw (another pass of the list's, `crate::external`), or while it
+        // was bound. All of it again; the views it copied for are up to date
+        // in this list now, so the second time records no copy.
+        if crate::texture::through::taken() {
+            self.forget_bound();
+        }
+        let bound = self.bind_once(list, p, compute);
+        if crate::texture::through::taken() {
+            self.forget_bound();
+            let again = crate::texture::through::again(|| self.bind_once(list, p, compute));
+            if crate::texture::through::taken() {
+                // Its heaps and pipeline would be the pass's: not run.
+                self.forget_bound();
+                once!("an alias copy's shader ran again while a draw was bound a second time: the draw is dropped");
+                return false;
+            }
+            return again;
+        }
+        bound
+    }
+
+    /// What the list has set of heaps, root signatures and pipeline is not
+    /// known any more: the next bind sets it all.
+    fn forget_bound(&mut self) {
+        self.host_heaps = [usize::MAX; 2];
+        self.host_heaps_set = false;
+        self.host_roots = [0; 2];
+        self.host_pipeline = 0;
+    }
+
+    fn bind_once(&mut self, list: &HostList, p: &HostPipeline, compute: bool) -> bool {
         let l = &list.list;
         // Textures picked by index, before anything asks for them.
         self.early_textures(list, p, compute);

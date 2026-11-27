@@ -1,11 +1,15 @@
 param(
-    [ValidateSet('Minimo', 'Riferimento')][string]$Profilo = 'Minimo',
+    [ValidateSet('Minimo', 'Veloce', 'Riferimento')][string]$Profilo = 'Minimo',
     [Parameter(Mandatory)][string]$Game,
     [string]$BaseDati = (Join-Path $env:LOCALAPPDATA 'VIctory-ArcLab'),
     [switch]$PreparaShader,
     [switch]$ScaldaPipelinePrima,
     [switch]$AtteseStandard,
-    [switch]$DiagnosticaGpu
+    [switch]$DiagnosticaGpu,
+    # Intervallo minimo tra i frame in ms (0 = nessun limite). -1 lascia il valore del profilo.
+    [ValidateRange(0, 1000)][double]$IntervalloMs = -1,
+    # Altre variabili VICTORY_* applicate per ultime, per provarle una alla volta: -Altro @{VICTORY_THIN='0'}
+    [hashtable]$Altro = @{}
 )
 
 $ErrorActionPreference = 'Stop'
@@ -39,11 +43,20 @@ try {
 
     foreach ($item in $saved) { Remove-Item -LiteralPath ('Env:' + $item.Name) }
     . (Join-Path $PSScriptRoot 'arclab-profiles.ps1')
-    $minimo = $Profilo -eq 'Minimo'
+    $minimo = $Profilo -ne 'Riferimento'
     $console = if ($minimo) { 'series-s' } else { 'series-x' }
     $atteseBrevi = $minimo -and -not $AtteseStandard
     Set-BelobugB580Profile -Profilo $Profilo -Console $console -MemoriaCondivisa:$minimo `
         -RiduciAttese:$atteseBrevi -DiagnosticaGpu:$DiagnosticaGpu
+    # Il launcher azzera tutte le VICTORY_*: l'intervallo va impostato qui, dopo il profilo.
+    if ($IntervalloMs -ge 0) {
+        $env:VICTORY_FRAME_INTERVAL_MS = $IntervalloMs.ToString([Globalization.CultureInfo]::InvariantCulture)
+    }
+    foreach ($k in $Altro.Keys) {
+        if ($k -notlike 'VICTORY_*') { throw "-Altro accetta solo variabili VICTORY_*: $k" }
+        if ($null -eq $Altro[$k]) { Remove-Item -LiteralPath "Env:$k" -ErrorAction SilentlyContinue }
+        else { Set-Item -LiteralPath "Env:$k" -Value ([string]$Altro[$k]) }
+    }
     $env:VICTORY_GAME_DIR = $gameDir
     $env:VICTORY_CACHE_DIR = Join-Path $base 'cache'
     $env:VICTORY_DATA_DIR = Join-Path $base 'data'

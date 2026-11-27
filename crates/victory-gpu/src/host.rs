@@ -6194,9 +6194,13 @@ impl Host {
             if let Ok(fault) = dred.GetPageFaultAllocationOutput1()
                 && fault.PageFaultVA != 0
             {
-                let va = fault.PageFaultVA;
+                let reported = fault.PageFaultVA;
+                let va = canonical_va(reported);
                 fault_va = Some(va);
                 text.push_str(&format!("; page fault at {va:#x}"));
+                if va != reported {
+                    text.push_str(&format!(" (reported as {reported:#x})"));
+                }
                 for (what, head) in [
                     ("inside", fault.pHeadExistingAllocationNode),
                     ("inside freed", fault.pHeadRecentFreedAllocationNode),
@@ -10456,14 +10460,63 @@ fn in_flight(history: &[D3D12_AUTO_BREADCRUMB_OP], markers: &[(u32, String)], do
             continue;
         }
         shown += 1;
-        let marker = i
-            .checked_sub(1)
-            .filter(|&m| history[m] == D3D12_AUTO_BREADCRUMB_OP_SETMARKER)
-            .and_then(|m| markers.iter().find(|(at, _)| *at as usize == m))
-            .map_or("no marker", |(_, s)| s.as_str());
+        let marker = marker_of(history, markers, i).map_or("no marker", |(_, s)| s.as_str());
         text.push_str(&format!("; command {i} (op {}): {marker}", op.0));
     }
     text
+}
+
+/// A faulting address as the card's resources give theirs: an Intel Arc B580
+/// reports 48-bit addresses (`0x8000_1c10_e000`) while `GetGPUVirtualAddress`
+/// gives them sign-extended (`0xffff_8004_1129_0000`), so no copy was ever
+/// found below a fault. Addresses that are already canonical, or below the
+/// top half, are kept.
+fn canonical_va(va: u64) -> u64 {
+    if va >> 48 == 0 && va & (1 << 47) != 0 { va | 0xffff_0000_0000_0000 } else { va }
+}
+
+#[cfg(test)]
+mod canonical_va_tests {
+    #[test]
+    fn a_48_bit_address_is_sign_extended() {
+        assert_eq!(super::canonical_va(0x8000_1c10_e000), 0xffff_8000_1c10_e000);
+        assert_eq!(super::canonical_va(0xffff_8004_1129_0000), 0xffff_8004_1129_0000);
+        assert_eq!(super::canonical_va(0x0000_7fff_0000_0000), 0x0000_7fff_0000_0000);
+        assert_eq!(super::canonical_va(0x40c8_e000_0001_40), 0x40c8_e000_0001_40);
+    }
+}
+
+/// The note of the command at `i`: the marker right before it, past the
+/// barriers recorded between the two (a copy is noted, then the states its
+/// resources need are set, then it is recorded: a CopyTextureRegion that
+/// stopped a B580 read "no marker" with its note two commands back).
+fn marker_of<'m>(
+    history: &[D3D12_AUTO_BREADCRUMB_OP],
+    markers: &'m [(u32, String)],
+    i: usize,
+) -> Option<&'m (u32, String)> {
+    let m = history[..i].iter().rposition(|op| *op != D3D12_AUTO_BREADCRUMB_OP_RESOURCEBARRIER)?;
+    (history[m] == D3D12_AUTO_BREADCRUMB_OP_SETMARKER)
+        .then(|| markers.iter().find(|(at, _)| *at as usize == m))
+        .flatten()
+}
+
+#[cfg(test)]
+mod marker_of_tests {
+    use super::*;
+
+    #[test]
+    fn a_marker_is_found_past_the_barriers_after_it() {
+        let op = D3D12_AUTO_BREADCRUMB_OP;
+        let (marker, barrier, copy, dispatch) = (D3D12_AUTO_BREADCRUMB_OP_SETMARKER, op(15), op(8), op(6));
+        let history = [marker, barrier, barrier, copy, dispatch, marker, copy];
+        let markers = vec![(0, "copy a".to_string()), (5, "copy b".to_string())];
+        assert_eq!(marker_of(&history, &markers, 3).map(|m| m.1.as_str()), Some("copy a"));
+        assert_eq!(marker_of(&history, &markers, 6).map(|m| m.1.as_str()), Some("copy b"));
+        // A command after another command has no marker of its own.
+        assert_eq!(marker_of(&history, &markers, 4), None);
+        assert_eq!(marker_of(&history, &markers, 0), None);
+    }
 }
 
 pub(crate) fn transition(

@@ -1,6 +1,6 @@
 function Set-BelobugB580Profile {
     param(
-        [Parameter(Mandatory)][ValidateSet('Minimo', 'Riferimento')][string]$Profilo,
+        [Parameter(Mandatory)][ValidateSet('Minimo', 'Veloce', 'Riferimento')][string]$Profilo,
         [ValidateSet('series-x', 'series-s')][string]$Console = 'series-x',
         [switch]$MemoriaCondivisa,
         [switch]$RiduciAttese,
@@ -39,13 +39,42 @@ function Set-BelobugB580Profile {
         VICTORY_D3D12_DRED = 'light'
     }
 
-    if ($Profilo -eq 'Minimo') {
+    if ($Profilo -in 'Minimo', 'Veloce') {
         $environment.VICTORY_OUTPUT = '1280x720'
         $environment.VICTORY_RENDER_SCALE = '0.5'
         $environment.VICTORY_PORT_DESCRIPTORS = '1'
         $environment.VICTORY_PORT_JOURNAL = '1'
         $environment.VICTORY_TEXTURE_STAGE_MS = '90'
         $environment.VICTORY_TEXTURE_STAGE_MB = '96'
+    }
+    if ($Profilo -eq 'Veloce') {
+        # Minimo plus the CPU-side settings of Belobug's scripts\play.ps1 (without -Safe), which
+        # the AMD results come from. Its relay (VICTORY_RELAY=2, VICTORY_RELAY_COPY=1) and card
+        # steps (VICTORY_CARD_STEPS=2) stay off: on the B580 (driver 32.0.101.9175, TdrDelay 10)
+        # they hung a dispatch for 11.5 s before the world loaded; without them the world was
+        # reached at 3.9 fps, 255 ms/frame, then a CopyTextureRegion hung for 11.3 s. One run each.
+        # That copy is the alias copy of an R32_UINT texture read as R9G9B9E5_SHAREDEXP
+        # (VICTORY_ALIAS_COPY=0 skips it: wrong lighting). With it and renderer port 2 off, one
+        # 558 s run (about 440 s in the world, 3.1 fps on average, 337 ms/frame, 173 on the GPU)
+        # ended without a device removal; with port 2 off alone, a page fault in a shadow-map
+        # mesh draw still ended a run, so its part is not settled.
+        # VICTORY_ALIAS_COMPUTE=1 (the first half by a shader) was tried instead: two runs, both
+        # ended about 52 s in, before the world, with the card stopped 11-13 s in a copy right
+        # after that shader (the second half, buffer to R9G9B9E5). VICTORY_ALIAS_FLOAT=1: no copy;
+        # the R9G9B9E5 views show R16G16B16A16_FLOAT textures a shader decodes into. Unmeasured.
+        $environment.VICTORY_ALIAS_FLOAT = '1'
+        $environment.VICTORY_PORT_DESCRIPTORS = '0'
+        $environment.VICTORY_CARD_AWAKE = '1'
+        $environment.VICTORY_CARD_REHASH_RUNS = '1'
+        $environment.VICTORY_THIN = '1'
+        $environment.VICTORY_JOIN_PARTS = '8'
+        $environment.VICTORY_JOIN_COPIES = '1'
+        $environment.VICTORY_UPLOAD_AHEAD = '1'
+        $environment.VICTORY_INDIRECT_BATCH = '2'
+        $environment.VICTORY_INDIRECT_WINDOW = '1'
+        $environment.VICTORY_WIDE_BACK = '1'
+        $environment.VICTORY_MAP_THREADS = '1'
+        $environment.VICTORY_TITLE_PRIORITIES = '0'
     }
     if ($Console -eq 'series-s') { $environment.VICTORY_UPSCALER = '6' }
     if ($MemoriaCondivisa) {
