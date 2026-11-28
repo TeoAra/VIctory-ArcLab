@@ -180,6 +180,12 @@ selected Arc adapter. Use the same `-BaseDati` and profile at launch. Pipeline
 preparation uses a book from an earlier run. Shader preparation can start
 with an empty cache and fails if the selected D3D12 device cannot open.
 
+The new B580 cache was built from the executable and `shaders.rpf`. Both
+files were read successfully. The translator cached 25,709 shaders and
+reported 195 containers with no vertex, pixel, compute or mesh program.
+This count covers DXIL translations. D3D12 pipeline creation is a separate
+check with the Intel driver.
+
 - The GPU time is the limit at 1080p: 130-250 ms a frame. Per-pass timing on
   the B580 has not been taken yet.
 - 163 indirect records a frame are still clamped by a dispatch of ours

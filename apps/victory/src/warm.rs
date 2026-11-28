@@ -81,7 +81,7 @@ pub fn run(jobs: Option<usize>, limit: Option<usize>, again: bool, used: bool, t
     let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
     let jobs = jobs.unwrap_or(cores * 2 / 3).max(1);
     println!(
-        "{} pipelines known, {} made before ({fingerprint}), {} bad; {} to make, {jobs} processes",
+        "{} pipelines known, {} checked before ({fingerprint}), {} bad; {} to check, {jobs} processes",
         keys.len(),
         done.len(),
         bad.len(),
@@ -104,8 +104,8 @@ pub fn run(jobs: Option<usize>, limit: Option<usize>, again: bool, used: bool, t
             state.0.push(ms);
             state.1 += usize::from(!there);
             let count = state.0.len();
-            if count.is_multiple_of(1000) {
-                println!("{count} of {}, {:.0} s", all.len(), began.elapsed().as_secs_f64());
+            if count.is_multiple_of(200) {
+                println!("{count} of {} checked, {:.0} s", all.len(), began.elapsed().as_secs_f64());
             }
             drop(state);
             let _ = writeln!(lock(&done_out), "{fingerprint} {}", keys[n]);
@@ -120,9 +120,10 @@ pub fn run(jobs: Option<usize>, limit: Option<usize>, again: bool, used: bool, t
     times.sort_by(f64::total_cmp);
     let at = |q: f64| times.get((times.len() as f64 * q) as usize).copied().unwrap_or(0.0);
     println!(
-        "{} made in {:.0} s ({refused} have no host pipeline, {crashed} ended their process); ms each: median {:.1}, p90 {:.1}, p99 {:.1}, most {:.0}, sum {:.0} s",
+        "{} checked in {:.0} s ({} created a host pipeline, {refused} refused, {crashed} worker failures); ms each: median {:.1}, p90 {:.1}, p99 {:.1}, most {:.0}, sum {:.0} s",
         times.len(),
         began.elapsed().as_secs_f64(),
+        times.len() - refused,
         at(0.5),
         at(0.9),
         at(0.99),
