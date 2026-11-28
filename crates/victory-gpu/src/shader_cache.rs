@@ -157,6 +157,11 @@ pub(crate) fn translation() -> [u8; 32] {
     build()
 }
 
+/// Opens the selected adapter before a host-targeted cache is built.
+pub fn prepare_host() -> Result<(), &'static str> {
+    crate::host::host().map(|_| ()).ok_or("could not initialize the selected D3D12 adapter for shader precompilation")
+}
+
 /// Puts the translation of `container` into the cache before any title asks
 /// for it (`victory shaders`): whether it was there already, or why it does
 /// not translate. The host is opened first, as a run does: what the card

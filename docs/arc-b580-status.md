@@ -152,6 +152,34 @@ After building the diagnostics executable, use `-Altro
 
 ## Performance notes
 
+### Fluido profile on Arc B580
+
+The 720p Series X profile keeps the title's default internal scale. It omits
+the shadow-map mesh draw above and the measured strand simulation and drawing
+pipelines. In a warm run the strand-heavy list alone took about 40–44 ms per
+frame. The shared clear in that list remains enabled. The idea of omitting
+strand passes comes from Belobug. [Belobug shader filter](https://github.com/Belobug/VIctory-Belobug-AMD/blob/64e7c9f1d35f59308fc71746739ed73639505b96/crates/victory-gpu/src/pipeline.rs#L74-L113)
+
+On 2026-11-28, driver `32.0.101.9175`, the warm 720p cell run completed
+225 seconds before the benchmark stopped it. Both CPU switches alternated
+every 10 seconds while the strand and shadow omissions stayed active.
+The median of the three comparable phase medians (phases 8–19, roughly
+4,700–4,950 draws/frame) was 330.1 ms with both switches off, 317.5 ms with
+priority alone, 314.9 ms with parallel merging alone and 311.1 ms with both.
+The priority change comes from Indy2l's NVIDIA implementation. [Helper scheduling](https://github.com/trustno1-coder/VIctory-NVIDIA/commit/80c70b719f2cd0c21d7acbb2b19caccc469b43ba)
+
+The 50% internal-scale trial produced no established gain. It reached a
+different draw workload from the reference. Neptune's post-writer indirect
+sanitizer is a candidate for reducing repeated GPU barriers. ArcLab needs
+ordered write tracking and must keep its list budget and mesh bounds during
+such a port. [Neptune indirect arguments](https://github.com/zm0kiemedia/Neptune_VI/commit/09222fa762121838e6745ad224420b871af04b4a)
+
+`scripts/arclab.ps1 -Profilo Fluido -SoloPrepara -ScaldaPipelinePrima -Game
+<executable>` prepares the shaders and the recorded, used pipelines for the
+selected Arc adapter. Use the same `-BaseDati` and profile at launch. Pipeline
+preparation uses a book from an earlier run. Shader preparation can start
+with an empty cache and fails if the selected D3D12 device cannot open.
+
 - The GPU time is the limit at 1080p: 130-250 ms a frame. Per-pass timing on
   the B580 has not been taken yet.
 - 163 indirect records a frame are still clamped by a dispatch of ours

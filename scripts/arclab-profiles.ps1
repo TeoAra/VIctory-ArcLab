@@ -1,13 +1,13 @@
 function Set-BelobugB580Profile {
     param(
-        [Parameter(Mandatory)][ValidateSet('Minimo', 'Veloce', 'Riferimento', 'Qualita')][string]$Profilo,
+        [Parameter(Mandatory)][ValidateSet('Minimo', 'Veloce', 'Riferimento', 'Qualita', 'Fluido')][string]$Profilo,
         [ValidateSet('series-x', 'series-s')][string]$Console = 'series-x',
         [switch]$MemoriaCondivisa,
         [switch]$RiduciAttese,
         [switch]$DiagnosticaGpu
     )
 
-    if ($Profilo -eq 'Qualita') {
+    if ($Profilo -in 'Qualita', 'Fluido') {
         # The layer's own defaults at 1080p on the Series X profile: only the card, the output
         # size, the cache keys the other profiles share, diagnostics, and the alias textures
         # as floats (without it the B580 stops in the R9G9B9E5 copies).
@@ -54,6 +54,28 @@ function Set-BelobugB580Profile {
             VICTORY_THIN = '1'
             VICTORY_JOIN_PARTS = '8'
             VICTORY_UPLOAD_AHEAD = '1'
+        }
+        if ($Profilo -eq 'Fluido') {
+            $environment.VICTORY_OUTPUT = '1280x720'
+            $environment.VICTORY_FRAME_INTERVAL_MS = '0'
+            $environment.VICTORY_WAVE_PAIRS = '1'
+            $environment.VICTORY_WIDE_MERGE = '1'
+            $environment.VICTORY_HELPER_PRIORITY = '1'
+            # Shadow-map draw associated with device removal on Arc, followed by
+            # the profiled strand simulation and its draw shaders from v1.0.2.1.
+            # Keep the shared software clear that runs with the strand passes.
+            $environment.VICTORY_SKIP_PIPELINES = @(
+                '7972997d15fd9e69',
+                '006d583a371f22ec', '010a50ce68d02c16', '098fc28e44347a00', '0e45e59e93b736e4',
+                '1547305c505a7559', '1ea7e2dbf731c8dc', '21d27f785da6d2b1', '251d57fa0adf0b53',
+                '25c5ee5063e1a41f', '269b802f878c24e1', '2a3522dae6b66c17', '4115dd63f99a09d7',
+                '444715459ad11d5c', '44bb2d65d51ba5d1', '4a05640ec16718ad', '4e425adf8edeb96f',
+                '5b6eed17c131f881', '5da83868971acee9', '76ebccca0fd3851e', '8080af82aaac33df',
+                '889d32cc4e668148',
+                '43cfb5b69105e332', 'e38865315b050ed9', '1df91ec81a678fd0', '643101624bd14159',
+                'ae6c164eea5aa84b', 'f9f378aa4d487320', '0ce887704e52e51d', '4454eab1bf64eca9',
+                '2d0cace65bc05bb2', '62306a1922b106e8', 'f758c2f8e6b9b517', '316642a29f9cd8b4'
+            ) -join ','
         }
         foreach ($option in $environment.GetEnumerator()) { Set-Item -LiteralPath ('Env:' + $option.Key) -Value $option.Value }
         return

@@ -51,10 +51,12 @@ The launcher selects the B580 and stores its cache, settings, saves and logs und
 | --- | --- |
 | `-Profilo Riferimento` | Selects the Series X 1080p reference profile. |
 | `-Profilo Veloce` | The minimum profile plus Belobug's CPU-side settings, without the alias copy and renderer port 2. |
+| `-Profilo Fluido` | Series X at 720p, parallel copy-back merging and higher submission-helper priority. Omits the tested strand and shadow-map passes. |
 | `-IntervalloMs <ms>` | Sets `VICTORY_FRAME_INTERVAL_MS` (0: no frame limit). |
 | `-Altro @{VICTORY_X='1'}` | Applies other `VICTORY_*` settings last, to compare one switch at a time. |
 | `-AtteseStandard` | Restores standard waits in the minimum profile for comparison. |
 | `-PreparaShader` | Translates shaders from the supplied executable and local shader archive before launch. |
+| `-SoloPrepara` | Builds the shader cache for the selected D3D12 adapter and exits. Add `-ScaldaPipelinePrima` to also build pipelines recorded by earlier runs. |
 | `-ScaldaPipelinePrima` | Prepares pipelines recorded by previous runs before launch. |
 | `-DiagnosticaGpu` | Captures detailed D3D12 device-removal diagnostics in the launch log. |
 

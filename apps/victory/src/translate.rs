@@ -417,6 +417,7 @@ pub fn run(
 pub fn precompile(paths: Vec<PathBuf>, jobs: Option<usize>, list: Option<PathBuf>) -> Result<()> {
     let cfg = victory_core::Config::load()?;
     victory_hle::modules::d3d12x::use_shader_cache(cfg.cache_subdir("shaders")?);
+    victory_hle::modules::d3d12x::prepare_shader_host().map_err(anyhow::Error::msg)?;
     let paths = crate::default_paths(paths)?;
     let threads = worker_threads(jobs);
     let started = std::time::Instant::now();

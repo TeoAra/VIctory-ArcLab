@@ -1,8 +1,9 @@
 param(
-    [ValidateSet('Minimo', 'Veloce', 'Riferimento', 'Qualita')][string]$Profilo = 'Minimo',
+    [ValidateSet('Minimo', 'Veloce', 'Riferimento', 'Qualita', 'Fluido')][string]$Profilo = 'Minimo',
     [Parameter(Mandatory)][string]$Game,
     [string]$BaseDati = (Join-Path $env:LOCALAPPDATA 'VIctory-ArcLab'),
     [switch]$PreparaShader,
+    [switch]$SoloPrepara,
     [switch]$ScaldaPipelinePrima,
     [switch]$AtteseStandard,
     [switch]$DiagnosticaGpu,
@@ -64,7 +65,7 @@ try {
     Push-Location -LiteralPath (Join-Path $PSScriptRoot '..')
     $inPackage = $true
 
-    if ($PreparaShader) {
+    if ($PreparaShader -or $SoloPrepara) {
         $fonti = @($gameExe)
         $archivio = Join-Path $gameDir 'shaders.rpf'
         if (Test-Path -LiteralPath $archivio -PathType Leaf) { $fonti += $archivio }
@@ -77,11 +78,16 @@ try {
         $used = Join-Path $env:VICTORY_CACHE_DIR 'pipelines\early-pipelines.txt'
         if ((Test-Path -LiteralPath $book -PathType Leaf) -and (Test-Path -LiteralPath $used -PathType Leaf)) {
             $code = Invoke-Belobug 'pipeline' @('warm', '--used', '--jobs', '4') $true
-            if ($code -ne 0) { Write-Warning "Precompilazione terminata con codice $code." }
+            if ($code -ne 0) {
+                if ($SoloPrepara) { exit $code }
+                Write-Warning "Precompilazione terminata con codice $code."
+            }
         } else {
             Write-Host 'La prima partita registra le pipeline usate per la precompilazione successiva.'
         }
     }
+
+    if ($SoloPrepara) { exit 0 }
 
     Write-Host "VIctory ArcLab | $Profilo | $console | $env:VICTORY_OUTPUT"
     $code = Invoke-Belobug 'avvio' @('run', $gameExe, '--execute', '--console', $console) $false

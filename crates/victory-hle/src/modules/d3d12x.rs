@@ -38,6 +38,18 @@ fn host_gpu_failed(what: &str) -> ! {
     unreachable!("the process has ended")
 }
 
+/// Opens the selected adapter for host-targeted shader precompilation.
+pub fn prepare_shader_host() -> Result<(), &'static str> {
+    #[cfg(windows)]
+    {
+        victory_gpu::shader_cache::prepare_host()
+    }
+    #[cfg(not(windows))]
+    {
+        Err("no D3D12 host for shader precompilation")
+    }
+}
+
 /// Translates `container` into the cache ([`use_shader_cache`]) ahead of
 /// any run: whether it was there already, or why it does not translate.
 pub fn precompile(container: &[u8]) -> Result<bool, String> {

@@ -275,6 +275,50 @@ fn ask(what: &str, from: u32) {
     tracing::info!(what, fast = fast.len(), of, "the thread is kept on the fast cores (VICTORY_FAST_CORES=0: not)");
 }
 
+/// Lets the helpers that a submission waits for run above normal priority.
+/// Off by default. Diagnostics can alternate it with `VICTORY_AB`.
+fn helpers_raised() -> bool {
+    #[cfg(feature = "diagnostics")]
+    {
+        static BIT: std::sync::OnceLock<Option<u32>> = std::sync::OnceLock::new();
+        if let Some(bit) = *BIT.get_or_init(|| crate::ab::bit("VICTORY_HELPER_PRIORITY")) {
+            return crate::ab::on(bit);
+        }
+    }
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| crate::switch::on("VICTORY_HELPER_PRIORITY"))
+}
+
+/// The scheduling mode last applied to the current helper thread.
+pub(crate) struct Priority {
+    raised: bool,
+}
+
+impl Priority {
+    pub(crate) fn new() -> Self {
+        let mut priority = Self { raised: false };
+        priority.keep();
+        priority
+    }
+
+    pub(crate) fn keep(&mut self) {
+        use windows_sys::Win32::System::Threading::{
+            GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_ABOVE_NORMAL, THREAD_PRIORITY_NORMAL,
+        };
+
+        let raised = helpers_raised();
+        if self.raised == raised {
+            return;
+        }
+        self.raised = raised;
+        let priority = if raised { THREAD_PRIORITY_ABOVE_NORMAL } else { THREAD_PRIORITY_NORMAL };
+        // SAFETY: the pseudo-handle identifies this helper thread.
+        if unsafe { SetThreadPriority(GetCurrentThread(), priority) } == 0 {
+            tracing::warn!(raised, error = %std::io::Error::last_os_error(), "could not change helper thread priority");
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
