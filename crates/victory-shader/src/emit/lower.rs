@@ -2023,6 +2023,20 @@ impl<'a> Lower<'a> {
             let mut wave = if x.native.wave64 { 64 } else { 32 };
             let group = cs.threads.iter().product::<u32>();
             let one_wave = group <= wave;
+            // A standalone first-lane read of vector data also needs the console
+            // wave. Restrict the extra exchange to one guest wave and blocks the
+            // whole group reaches, where the exchange's group barriers can run.
+            let standalone_first_lane = !console_lanes && wave == 64 && host_max_wave() == 32 && one_wave
+                && std::env::var_os("VICTORY_STANDALONE_FIRST_LANE").is_some_and(|v| v == "1")
+                && all_lane_blocks(x.st).is_some_and(|all| {
+                    let reads = p.blocks.iter().enumerate().flat_map(|(b, block)| block.insts.iter().map(move |i| (b, i)))
+                        .filter(|(_, i)| i.name() == "v_readfirstlane_b32"
+                            && matches!(&i.fields, Fields::Valu(v) if matches!(v.src.first(), Some(Operand::Vector { .. })))
+                            && i.writes.first().is_some_and(|w| !x.res.waterfall.reads.contains(&w.1)));
+                    let mut reads = reads.peekable();
+                    reads.peek().is_some() && reads.all(|(b, _)| all.get(b).copied().unwrap_or(false))
+                });
+            console_lanes |= standalone_first_lane;
             // A host whose waves are at most 32 lanes (NVIDIA) refuses `WaveSize(64)`. A console
             // wave64 program whose cross-lane code stays inside 32-lane halves – DPP rows,
             // `ds_swizzle`, `v_permlane16` / `v_permlanex16`, which the ISA confines there – runs
@@ -2039,7 +2053,7 @@ impl<'a> Lower<'a> {
                         || n.starts_with("ds_permute")
                         || n.starts_with("ds_bpermute")
                         || reads_mask_as_data(x.st, i)
-                }) || lane_constant_masks(x.st)
+                }) || standalone_first_lane || lane_constant_masks(x.st)
                     || !x.st.wide.is_empty();
                 if !crosses && (s.lds_dwords == 0 || group <= 32) {
                     wave = 32;

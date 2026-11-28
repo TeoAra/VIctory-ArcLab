@@ -152,6 +152,14 @@ After building the diagnostics executable, use `-Altro
 
 ## Performance notes
 
+The standalone `v_readfirstlane_b32` experiment is enabled with
+`VICTORY_STANDALONE_FIRST_LANE=1`. A 64-thread test on the B580 formerly
+returned `1` for lanes 0–31 and `33` for lanes 32–63. With the experiment
+enabled all 64 lanes returned the console wave's first value, `1`. The
+extra exchange is limited to groups of one console wave where all threads
+reach the read. The profile leaves this experiment off. The fix was
+verified in a synthetic GPU test and has not been measured in gameplay.
+
 ### Fluido profile on Arc B580
 
 The 720p Series X profile keeps the title's default internal scale. It omits

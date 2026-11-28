@@ -14,6 +14,44 @@ use crate::{ShaderError, io, ir, resource, structure};
 
 const S_ENDPGM: u32 = 0xBF81_0000;
 
+#[test]
+fn standalone_first_lane_read_uses_the_console_wave() {
+    let _one = super::valu_tests::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    // SAFETY: the tests that alter checked environment switches take the same lock.
+    let before = std::env::var_os("VICTORY_STANDALONE_FIRST_LANE");
+    unsafe { std::env::set_var("VICTORY_STANDALONE_FIRST_LANE", "1") };
+    let native = native(&[
+        0x4A04_0081, // v_add_nc_u32 v2, 1, v0
+        0x7E0E_0502, // v_readfirstlane_b32 s7, v2
+        0x3402_0082, // v_lshlrev_b32 v1, 2, v0
+        0x7E0A_0207, // v_mov_b32 v5, s7
+        0x38 << 26 | 0x1C << 18 | 1 << 12,
+        0x80 << 24 | 2 << 16 | 5 << 8 | 1, // buffer_store_dword v5, v1, s[8:11], 0 offen
+    ]);
+    let program = ir::build(&native.code, native.wave64, native.vgprs).expect("ir");
+    assert!(program.blocks.iter().flat_map(|b| &b.insts).any(|i| i.name() == "v_readfirstlane_b32"));
+    let shader = lowered(&native, &program, &HashSet::new());
+    // SAFETY: the same lock still holds.
+    unsafe {
+        if let Some(value) = before {
+            std::env::set_var("VICTORY_STANDALONE_FIRST_LANE", value);
+        } else {
+            std::env::remove_var("VICTORY_STANDALONE_FIRST_LANE");
+        }
+    }
+    let shader = shader.expect("lower");
+    let host = Host::new(false).expect("hardware adapter");
+    let (root, pipeline) = host.compute_pipeline(&shader).expect("compute pipeline");
+    let constants = vec![0; shader.user_data_dwords().max(1) as usize];
+    let result = host.dispatch(&root, &pipeline, &Dispatch {
+        roots: vec![(0, Root::Constants(constants))],
+        views: &[View::RawUav(64)],
+        samplers: &[],
+        groups: [1, 1, 1],
+    }).expect("dispatch");
+    assert_eq!(&result[0][..64], &[1; 64]);
+}
+
 /// 64 threads in one console wave. Each thread t holds the bit `1 << (t >> 1)`; the threads
 /// below s0 (a root constant) OR theirs over the wave inside `if (t < s0) { ... }` and store
 /// the result to dword 0 of the raw UAV.
